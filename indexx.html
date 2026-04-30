@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ChatPro | Notifications & Firebase Ready</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+        body { font-family: 'Plus Jakarta Sans', sans-serif; }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .badge-bounce { animation: bounce 0.5s ease-in-out; }
+        @keyframes bounce { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.2); } }
+    </style>
+</head>
+<body class="bg-slate-50">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        const App = () => {
+            const [screen, setScreen] = useState('login'); 
+            const [currentUser, setCurrentUser] = useState(null);
+            const [authForm, setAuthForm] = useState({ name: '', phone: '', password: '' });
+            
+            const [contacts, setContacts] = useState([]);
+            const [activeChat, setActiveChat] = useState(null);
+            const [allMessages, setAllMessages] = useState({}); // {phone: [messages]}
+            const [unreadCounts, setUnreadCounts] = useState({}); // {phone: number}
+            
+            const [inputText, setInputText] = useState("");
+            const [searchQuery, setSearchQuery] = useState("");
+            const [searchResults, setSearchResults] = useState([]);
+            const [selectedImg, setSelectedImg] = useState(null);
+            
+            const fileInputRef = useRef(null);
+            const chatEndRef = useRef(null);
+
+            // Audio for notification
+            const notifySound = new Audio('https://assets.mixkit.co/active_storage/sfx/2354/2354-preview.mp3');
+
+            useEffect(() => {
+                chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+                if (window.lucide) lucide.createIcons();
+            }, [allMessages, activeChat, searchResults]);
+
+            // Clear notifications when chat is opened
+            useEffect(() => {
+                if (activeChat) {
+                    setUnreadCounts(prev => ({ ...prev, [activeChat.phone]: 0 }));
+                }
+            }, [activeChat]);
+
+            const handleSignup = (e) => {
+                e.preventDefault();
+                const db = JSON.parse(localStorage.getItem('users_db') || "[]");
+                if (db.find(u => u.phone === authForm.phone)) return alert("Phone already exists!");
+                db.push(authForm);
+                localStorage.setItem('users_db', JSON.stringify(db));
+                setScreen('login');
+            };
+
+            const handleLogin = (e) => {
+                e.preventDefault();
+                const db = JSON.parse(localStorage.getItem('users_db') || "[]");
+                const user = db.find(u => u.phone === authForm.phone && u.password === authForm.password);
+                if (user) { setCurrentUser(user); setScreen('main'); }
+                else alert("Wrong credentials!");
+            };
+
+            const startChat = (user) => {
+                if (!contacts.find(c => c.phone === user.phone)) setContacts([...contacts, user]);
+                setActiveChat(user);
+                setSearchQuery("");
+                setSearchResults([]);
+            };
+
+            const handleSend = (e) => {
+                e.preventDefault();
+                if (!inputText.trim() && !selectedImg) return;
+
+                const msg = {
+                    id: Date.now(),
+                    sender: currentUser.phone,
+                    text: inputText,
+                    image: selectedImg,
+                    time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                };
+
+                const phone = activeChat.phone;
+                setAllMessages(prev => ({
+                    ...prev,
+                    [phone]: [...(prev[phone] || []), msg]
+                }));
+                setInputText("");
+                setSelectedImg(null);
+
+                // Simulate Receiving a message after 2 seconds
+                setTimeout(() => {
+                    receiveMessage(phone);
+                }, 2000);
+            };
+
+            const receiveMessage = (fromPhone) => {
+                const reply = {
+                    id: Date.now() + 1,
+                    sender: fromPhone,
+                    text: "I received your message! 👍",
+                    time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                };
+
+                setAllMessages(prev => ({
+                    ...prev,
+                    [fromPhone]: [...(prev[fromPhone] || []), reply]
+                }));
+
+                // If not in active chat, increment unread count
+                if (!activeChat || activeChat.phone !== fromPhone) {
+                    setUnreadCounts(prev => ({
+                        ...prev,
+                        [fromPhone]: (prev[fromPhone] || 0) + 1
+                    }));
+                    notifySound.play().catch(() => {}); // Play sound
+                }
+            };
+
+            if (screen !== 'main') {
+                return (
+                    <div className="min-h-screen flex items-center justify-center bg-blue-600 p-4">
+                        <div className="bg-white w-full max-w-md p-8 rounded-[2rem] shadow-2xl">
+                            <h2 className="text-3xl font-bold text-center mb-8">{screen === 'signup' ? 'Join Us' : 'Welcome'}</h2>
+                            <form onSubmit={screen === 'signup' ? handleSignup : handleLogin} className="space-y-4">
+                                {screen === 'signup' && <input required type="text" placeholder="Full Name" className="w-full p-4 bg-slate-100 rounded-xl outline-none" onChange={e => setAuthForm({...authForm, name: e.target.value})} />}
+                                <input required type="tel" placeholder="Phone Number" className="w-full p-4 bg-slate-100 rounded-xl outline-none" onChange={e => setAuthForm({...authForm, phone: e.target.value})} />
+                                <input required type="password" placeholder="Password" className="w-full p-4 bg-slate-100 rounded-xl outline-none" onChange={e => setAuthForm({...authForm, password: e.target.value})} />
+                                <button className="w-full py-4 bg-blue-600 text-white font-bold rounded-xl">{screen === 'signup' ? 'Sign Up' : 'Login'}</button>
+                            </form>
+                            <button onClick={() => setScreen(screen === 'signup' ? 'login' : 'signup')} className="w-full mt-4 text-sm text-blue-600 font-bold">
+                                {screen === 'signup' ? 'Already have an account? Login' : 'New here? Create Account'}
+                            </button>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="flex h-screen bg-white overflow-hidden">
+                    {/* Sidebar */}
+                    <div className={`w-full md:w-80 flex-col border-r border-slate-100 ${activeChat ? 'hidden md:flex' : 'flex'}`}>
+                        <div className="p-6 border-b border-slate-50 relative">
+                            <div className="flex justify-between items-center mb-6">
+                                <h1 className="text-2xl font-bold text-blue-600 tracking-tighter">MESSAGES</h1>
+                                <button onClick={() => setScreen('login')} className="text-slate-400 hover:text-red-500"><i data-lucide="log-out"></i></button>
+                            </div>
+                            <input 
+                                type="tel" placeholder="Search phone..." className="w-full p-3 bg-slate-100 rounded-xl text-sm outline-none"
+                                value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+                            />
+                            {/* Search Results */}
+                            {searchQuery && (
+                                <div className="absolute left-6 right-6 mt-1 bg-white border rounded-xl shadow-2xl z-50">
+                                    {JSON.parse(localStorage.getItem('users_db') || "[]")
+                                        .filter(u => u.phone.includes(searchQuery) && u.phone !== currentUser.phone)
+                                        .map(u => (
+                                            <div key={u.phone} onClick={() => startChat(u)} className="p-3 hover:bg-blue-50 cursor-pointer flex items-center gap-3 border-b last:border-0">
+                                                <div className="w-8 h-8 bg-blue-600 rounded-full text-white flex items-center justify-center text-xs">{u.name[0]}</div>
+                                                <span className="text-sm font-medium">{u.name}</span>
+                                            </div>
+                                        ))}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto p-2">
+                            {contacts.map(c => (
+                                <div key={c.phone} onClick={() => setActiveChat(c)} className={`p-4 rounded-2xl cursor-pointer flex items-center gap-3 mb-1 transition-all ${activeChat?.phone === c.phone ? 'bg-blue-600 text-white shadow-lg' : 'hover:bg-slate-50'}`}>
+                                    <div className={`w-12 h-12 rounded-full flex items-center justify-center font-bold ${activeChat?.phone === c.phone ? 'bg-white/20' : 'bg-blue-100 text-blue-600'}`}>{c.name[0]}</div>
+                                    <div className="flex-1">
+                                        <p className="font-bold text-sm">{c.name}</p>
+                                        <p className={`text-xs ${activeChat?.phone === c.phone ? 'text-blue-100' : 'text-slate-400'}`}>Click to chat</p>
+                                    </div>
+                                    {unreadCounts[c.phone] > 0 && (
+                                        <div className="bg-red-500 text-white text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center badge-bounce">
+                                            {unreadCounts[c.phone]}
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Chat Area */}
+                    <div className={`flex-1 flex-col bg-slate-50 ${!activeChat ? 'hidden md:flex items-center justify-center' : 'flex'}`}>
+                        {activeChat ? (
+                            <>
+                                <header className="h-20 bg-white border-b px-6 flex items-center gap-4">
+                                    <button onClick={() => setActiveChat(null)} className="md:hidden"><i data-lucide="arrow-left"></i></button>
+                                    <div className="w-10 h-10 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center font-bold">{activeChat.name[0]}</div>
+                                    <h3 className="font-bold text-slate-800">{activeChat.name}</h3>
+                                </header>
+                                <div className="flex-1 overflow-y-auto p-6 space-y-4 custom-scrollbar">
+                                    {(allMessages[activeChat.phone] || []).map(m => (
+                                        <div key={m.id} className={`flex ${m.sender === currentUser.phone ? 'justify-end' : 'justify-start'}`}>
+                                            <div className={`max-w-[75%] p-3 rounded-2xl ${m.sender === currentUser.phone ? 'bg-blue-600 text-white rounded-tr-none shadow-md' : 'bg-white text-slate-800 rounded-tl-none border shadow-sm'}`}>
+                                                {m.image && <img src={m.image} className="max-h-60 rounded-lg mb-2" />}
+                                                <p className="text-sm">{m.text}</p>
+                                                <p className="text-[9px] mt-1 opacity-60 text-right">{m.time}</p>
+                                            </div>
+                                        </div>
+                                    ))}
+                                    <div ref={chatEndRef} />
+                                </div>
+                                <div className="p-4 bg-white border-t">
+                                    <form onSubmit={handleSend} className="flex items-center gap-2 bg-slate-100 p-2 rounded-2xl border">
+                                        <button type="button" onClick={() => fileInputRef.current.click()} className="p-2 text-slate-400 hover:text-blue-600"><i data-lucide="image"></i></button>
+                                        <input type="file" hidden ref={fileInputRef} accept="image/*" onChange={e => {
+                                            const reader = new FileReader();
+                                            reader.onload = () => setSelectedImg(reader.result);
+                                            reader.readAsDataURL(e.target.files[0]);
+                                        }} />
+                                        <input value={inputText} onChange={e => setInputText(e.target.value)} className="flex-1 bg-transparent border-none focus:ring-0 text-sm outline-none px-2" placeholder="Write message..." />
+                                        <button type="submit" className="bg-blue-600 text-white p-3 rounded-xl hover:bg-blue-700 active:scale-95 transition-all"><i data-lucide="send" className="w-5 h-5"></i></button>
+                                    </form>
+                                </div>
+                            </>
+                        ) : (
+                            <div className="text-center opacity-40">
+                                <i data-lucide="message-circle" className="w-16 h-16 mx-auto mb-4"></i>
+                                <h2 className="text-xl font-bold">Select a user to chat</h2>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+        setInterval(() => { if(window.lucide) lucide.createIcons(); }, 1000);
+    </script>
+</body>
+</html>
